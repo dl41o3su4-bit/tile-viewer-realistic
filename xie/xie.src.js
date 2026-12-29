@@ -622,9 +622,9 @@ async function buildHouse() {
   for (const x of [-12.5, 472.5]) { wallZ(x, -300, 0, 15, 1.8, ext, [], -0.1); wallZ(x, -160, 0, 15, F2w + 1.1, ext, [], 3.1); }
   door2('L-D1', 465, 345, 465, 255, 555, 345, 0, 2.2, M.darkwood);
   bx(-20, 480, -0.1, 1.8, -307, -300, ext, { collide: true }); // rear boundary wall
-  bx(-5.5, -5, -0.1, H1, 620, 1160, stone, { cast: false }); bx(465, 465.5, -0.1, H1, 620, 1160, stone, { cast: false });
+  bx(-5.5, -5, -0.1, H1, 620, 1160, stone, { cast: false }).userData.stoneFinish = true; bx(465, 465.5, -0.1, H1, 620, 1160, stone, { cast: false }).userData.stoneFinish = true;
   // ---- columns 50×50 at grids, up to roof ----
-  for (const x of [5, 455]) for (const z of [0, 620, 950]) bx(x - 25, x + 25, -0.1, TOP, z - 25, z + 25, z === 950 ? stone : paint, { collide: true });
+  for (const x of [5, 455]) for (const z of [0, 620, 950]) bx(x - 25, x + 25, -0.1, TOP, z - 25, z + 25, z === 950 ? stone : paint, { collide: true }).userData.column = true;
   // ---- A wall (rear): D2 (90) to yard — hinge on ① side, swings OUT; W2 120 window ----
   wallX(0, 105, 465, 20, H1, paint, [{ a: 120, b: 210, sill: 0, head: 2.2 }, { a: 275, b: 395, sill: 1.1, head: 2.3 }]);
   wallX(-22.6, -5, 105, 20, H1, paint); bx(105, 115, 0, H1, -14, -10, paint, { collide: true }); bx(-5, 105, H1 - 0.2, H1, -32.6, 0, M.concreteSlab); // stair-bay wall face at Ⓐ−12.6 (p.3 vector)
@@ -815,7 +815,7 @@ async function buildHouse() {
   // terrace (露臺): washer + utility sink on ② side (as drawn), clothes line, 爬梯 to roof
   bx(395, 460, F3w, F3w + 0.85, 50, 110, new THREE.MeshPhysicalMaterial({ color: 0xf1f1f1, roughness: 0.3, clearcoat: 0.5 }), { collide: true, r: 0.02 });
   bx(422, 462, F3w, F3w + 0.8, 14, 50, M.ceramic, { collide: true, r: 0.02 });
-  bx(130, 380, F3w + 1.9, F3w + 1.92, 120, 122, M.steel);
+  bx(130, 380, F3w + 1.9, F3w + 1.92, 120, 122, new THREE.MeshStandardMaterial({ color: 0x8d9194, metalness: 0.35, roughness: 0.55 })).userData.thinRealtime = true;
   for (const x of [432, 462]) bx(x, x + 3, F3w, RF + 1.2, 212, 216, M.steel); for (let y = F3w + 0.3; y < RF + 1.1; y += 0.3) bx(432, 465, y, y + 0.025, 213, 215, M.steel);
   // 3F ceilings (C1, 290) + lights
   ceilingRect(-5, 465, 240, 480, F3 + 2.9, 'C1'); ceilingRect(305, 465, 480, 657, F3 + 2.9, 'C1'); ceilingRect(-5, 465, 657, 973, F3 + 2.9, 'C1');
@@ -852,14 +852,15 @@ async function buildHouse() {
   await Promise.all(jobs);
   const sun = new THREE.DirectionalLight(0xfff0dc, 3.0); sun.position.set(W(600), 11, Zw(1900)); sun.target.position.set(W(230), 0, Zw(600));
   sun.castShadow = true; sun.shadow.mapSize.set(quality === 'high' ? 2048 : 1024, quality === 'high' ? 2048 : 1024);
-  Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 35 }); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.02;
+  Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 35 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.045;
   house.add(sun, sun.target); house.add(new THREE.HemisphereLight(0xf4f6ff, 0x9a8c7a, 0.6));
   for (const k in zones) applyZone(k);
 }
 
 // ---------------- walk / orbit controls ----------------
-let mode = params.get('mode') || 'walk';
-let orbitLv = -1; const planLv = +(params.get('plan') || 0); let ortho = null;
+const defaultStart = !params.has('mode') && !params.has('pos') && !params.has('plan') && !params.has('elev') && !params.has('olv');
+let mode = params.get('mode') || (defaultStart ? 'orbit' : 'walk');
+let orbitLv = defaultStart ? 0 : -1; let initialExteriorPending = defaultStart; const planLv = +(params.get('plan') || 0); let ortho = null;
 function setupPlan() { // top-down orthographic, ① left / Ⓐ bottom like the drawing; cut at 1.6 m above the floor
   renderer.clippingPlanes = planLv === 4 ? [] : [new THREE.Plane(new THREE.Vector3(0, -1, 0), [0, 1.6, 3.4 + 1.6, 6.6 + 1.6][planLv])];
   ceilings.visible = false; arcs.visible = true; scene.background = new THREE.Color(0xffffff); ['toggle', 'modeBtn', 'floorBtn', 'hint', 'panel', 'joy'].forEach(id => { if ($(id)) $(id).style.display = 'none'; });
@@ -875,14 +876,72 @@ function setupElev() { // orthographic rear (南向) elevation: ① left, ② ri
 }
 const walk = { yaw: Math.PI, pitch: -0.05, x: WX(390), z: Zw(1120), keys: {}, move: { x: 0, y: 0 }, look: null, joy: null, eye: 1.55, y: 0 };
 const el = renderer.domElement;
+function frameExterior() {
+  const bounds = new THREE.Box3(new THREE.Vector3(WX(480), -0.12, Zw(-307)), new THREE.Vector3(WX(-20), 11.95, Zw(1160)));
+  const center = bounds.getCenter(new THREE.Vector3());
+  const dir = new THREE.Vector3(WX(-700), 0, Zw(-1300) - Zw(500)).normalize();
+  dir.y = 0.82; dir.normalize();
+  camera.fov = 45; camera.aspect = innerWidth / innerHeight;
+  camera.near = 0.5; camera.far = 150;
+  camera.clearViewOffset();
+  const panel = $('panel');
+  const panelOpen = panel && !panel.classList.contains('collapsed') && panel.style.display !== 'none' && innerWidth >= 900;
+  const left = panelOpen ? panel.getBoundingClientRect().right + 8 : 0;
+  const usable = Math.max(0.5, (innerWidth - left) / innerWidth);
+  if (panelOpen) camera.setViewOffset(innerWidth, innerHeight, -left / 2, 0, innerWidth, innerHeight);
+  const pts = [];
+  const add = (x, y, z) => pts.push(new THREE.Vector3(WX(x), y, Zw(z)));
+  for (const x of [-20, 480]) {
+    for (const z of [-32.6, 1035]) add(x, -0.12, z);
+    for (const z of [220, 983]) add(x, 10.9, z);
+    add(x, 7.95, -10); add(x, 1.8, -307); add(x, -0.12, 1160); add(x, 3.4, 1160);
+  }
+  for (const x of [53, 197]) add(x, 11.95, 380);
+  controls.target.copy(center);
+  const placeCam = d => { camera.position.copy(controls.target).addScaledVector(dir, d); camera.lookAt(controls.target); camera.updateProjectionMatrix(); camera.updateMatrixWorld(true); };
+  const extent = () => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of pts) { const q = p.clone().project(camera); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+    return { x0, x1, y0, y1 };
+  };
+  let hi = 30;
+  for (let pass = 0; pass < 3; pass++) {
+    let lo = 5; hi = 120;
+    for (let k = 0; k < 28; k++) {
+      const d = (lo + hi) / 2; placeCam(d); const e = extent();
+      const maxW = 2 * usable * (innerWidth < innerHeight ? 0.86 : 0.84);
+      const maxH = 2 * (innerWidth < innerHeight ? 0.72 : 0.76);
+      if (e.x1 - e.x0 > maxW || e.y1 - e.y0 > maxH) lo = d; else hi = d;
+    }
+    placeCam(hi); const e = extent();
+    const cx = (e.x0 + e.x1) / 2 - left / innerWidth, cy = (e.y0 + e.y1) / 2 + (innerWidth < innerHeight ? 0.02 : 0);
+    const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * hi;
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    controls.target.addScaledVector(right, cx * halfH * camera.aspect).addScaledVector(up, cy * halfH);
+  }
+  placeCam(hi);
+}
+let exteriorCamera = false, exteriorWasInitial = false;
 function setMode(m) {
+  if (initialExteriorPending && m === 'walk') exteriorWasInitial = true;
+  if (initialExteriorPending && m === 'walk') { camera.fov = 55; initialExteriorPending = false; }
+  else if (initialExteriorPending && m === 'orbit' && orbitLv !== 0) initialExteriorPending = false;
+  if (!(m === 'orbit' && orbitLv === 0) && exteriorCamera) {
+    // Outside the exterior view, keep the same walk FOV as the previous viewer.
+    if (m === 'walk') camera.fov = exteriorWasInitial ? 55 : 50;
+    exteriorCamera = false; camera.clearViewOffset();
+    camera.near = floorCam.on ? 0.01 : 0.05; camera.far = 60;
+  }
+  if (m === 'orbit' && orbitLv === 0) exteriorCamera = true;
+  if (m === 'walk') exteriorWasInitial = false;
   mode = m; $('modeBtn').textContent = m === 'walk' ? '切換：俯瞰環繞' : '切換：第一人稱漫遊';
   controls.enabled = m === 'orbit'; ceilings.visible = m === 'walk' && !planLv; $('joy').style.display = m === 'walk' && ('ontouchstart' in window) ? '' : 'none';
   arcs.visible = m === 'orbit' || !!planLv;
   if (m === 'orbit') { const lv = orbitLv === 0 ? 0 : (orbitLv || (walk.y > 8 ? 4 : walk.y > 5 ? 3 : walk.y > 2 ? 2 : 1)); const by = [0, 0, 3.4, 6.6, 9.8][lv] || 0;
     renderer.clippingPlanes = lv && lv < 4 ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), [0, 3.2, 6.35, 9.45][lv])] : [];
-    if (lv === 0) { controls.target.set(0, 4.5, Zw(500)); camera.position.set(WX(-700), 7, Zw(-1300)); }
-    else { controls.target.set(0, by + 0.5, Zw(450)); camera.position.set(WX(750), by + 9.5, Zw(1250)); } controls.maxDistance = 30; controls.maxPolarAngle = Math.PI * 0.49; camera.fov = 50; if ($('orbitLv')) $('orbitLv').value = String(lv); }
+    if (lv === 0) { frameExterior(); }
+    else { controls.target.set(0, by + 0.5, Zw(450)); camera.position.set(WX(750), by + 9.5, Zw(1250)); } controls.maxDistance = lv === 0 ? Math.max(30, camera.position.distanceTo(controls.target) * 1.5) : 30; controls.maxPolarAngle = Math.PI * 0.49; camera.fov = lv === 0 ? 45 : 50; if ($('orbitLv')) $('orbitLv').value = String(lv); }
   else if (!planLv && !elevV) renderer.clippingPlanes = [];
   else camera.fov = camera.aspect < 1 ? 75 : 65;
   camera.updateProjectionMatrix(); renderer.shadowMap.needsUpdate = true;
@@ -935,7 +994,8 @@ function toggleFloorCam(on) {
 }
 let frameNo = 0;
 function animate() { requestAnimationFrame(animate); frameNo++; if (PT.active) return; if (ortho) { renderer.render(scene, ortho); return; } stepWalk(); { const ht = mode === 'walk' ? (walk.y > 8 ? '屋頂 RF｜+1010' : walk.y > 5 ? '三樓 3F｜層高 320 cm' : walk.y > 2 ? '二樓 2F｜層高 320 cm' : '一樓 1F｜層高 340 cm') : '俯瞰：紅線＝門扇開啟範圍'; if ($('hint') && $('hint').textContent !== ht) $('hint').textContent = ht; } if (mode === 'orbit') controls.update(); composer.render(); }
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  if (mode === 'orbit' && orbitLv === 0 && exteriorCamera) { frameExterior(); controls.maxDistance = Math.max(30, camera.position.distanceTo(controls.target) * 1.5); } renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 
 function initXieUI() {
   $('toggle').onclick = () => $('panel').classList.toggle('collapsed');
@@ -964,8 +1024,10 @@ function initXieUI() {
 // ---------- 出效果圖: progressive path-traced still (three-gpu-pathtracer) ----------
 const PT = { active: false, pt: null, saved: [], target: 0, want: false, t0: 0 };
 async function startPathTrace() {
-  if (PT.active) return; const cam = ortho || camera;
+  if (PT.active) return;
+  const cam = ortho || camera;
   try { PT.dn = PT.dn || new PTDenoiser(renderer); composer.render(); PT.dn.captureCanvasLuma(); } catch (e) { console.warn(e); } // exposure reference = what the user sees now
+  setGlassPathTracing(true);
   PT.active = true;
   const ui = $('ptBox'); ui.style.display = 'block'; $('ptTxt').textContent = '準備場景（BVH）…';
   // path tracer reads standard roughnessMap.g as roughness; our tile maps keep the grout mask there → use base roughness instead
@@ -999,7 +1061,7 @@ async function startPathTrace() {
   } catch (e) { console.error(e); window.__ptErr = String(e && e.stack); $('ptTxt').textContent = '此裝置不支援路徑追蹤，改存一般畫面'; stopPathTrace(); composer.render(); savePNG(); }
 }
 function savePNG() { renderer.domElement.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `xie_效果圖_${schemeKey}_${Date.now()}.png`; a.click(); }); }
-function stopPathTrace() { PT.active = false; if (PT.pt) { try { PT.pt.dispose(); } catch (e) {} PT.pt = null; } for (const [o, k, v] of PT.saved.reverse()) o[k] = v; PT.saved = []; $('ptBox').style.display = 'none'; window.__ptDone = false; }
+function stopPathTrace() { PT.active = false; setGlassPathTracing(false); if (PT.pt) { try { PT.pt.dispose(); } catch (e) {} PT.pt = null; } for (const [o, k, v] of PT.saved.reverse()) o[k] = v; PT.saved = []; $('ptBox').style.display = 'none'; window.__ptDone = false; }
 function initPT() { $('ptBtn').onclick = startPathTrace; $('ptSave').onclick = () => { if (PT.pt && PT.pt.samples >= 1 && PT.active) { if (window.__ptDone) { PT.show(); savePNG(); } else PT.want = true; } };
   $('ptClose').onclick = stopPathTrace; window.__pt = { start: startPathTrace, stop: stopPathTrace }; window.__PTs = () => PT.pt ? [PT.pt.target.width, PT.pt.target.height, PT.dn.w, PT.dn.h, renderer.domElement.width, renderer.domElement.height] : null; }
 // ---------- baked lightmaps (Cycles, offline) ----------
@@ -1014,7 +1076,7 @@ function bakeTargets() { // deterministic list of lightmappable quads: 1-segment
 }
 function bakePack(targets, D, A) { // shelf-pack every quad (4 verts) into an A×A atlas at D texels/m; writes uv1
   const cells = [], v = new THREE.Vector3(), w = new THREE.Vector3();
-  for (const [mi, m] of targets.entries()) { m.updateWorldMatrix(true, false); const g = m.geometry, P = g.attributes.position, nq = P.count / 4;
+  for (const [mi, m] of targets.entries()) { m.updateWorldMatrix(true, false); const g = m.geometry, P = g.attributes.position, nq = (g.userData.trimmed ? g.userData.trimmed.count : P.count) / 4;
     for (let q = 0; q < nq; q++) { const i = q * 4; v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); w.fromBufferAttribute(P, i + 1).applyMatrix4(m.matrixWorld); const a = v.distanceTo(w);
       w.fromBufferAttribute(P, i + 2).applyMatrix4(m.matrixWorld); const b = v.distanceTo(w);
       cells.push({ mi, i, cw: Math.min(512, Math.max(4, Math.ceil(a * D))) + 4, ch: Math.min(512, Math.max(4, Math.ceil(b * D))) + 4 }); } }
@@ -1057,7 +1119,7 @@ function bakedVariant(src) { // per-material clone carrying the lightmap (shared
 function bakeSync() { if (!BK.on) return; for (const [s, c] of BK.clones) for (const k of ['map', 'normalMap', 'roughnessMap', 'roughness', 'clearcoat', 'clearcoatRoughness', 'color']) if (k in s) { if (s[k] && s[k].isColor) c[k].copy(s[k]); else if (c[k] !== s[k]) { c[k] = s[k]; c.needsUpdate = true; } } }
 async function loadBake() {
   if (BK.meta) return true;
-  try { BK.meta = await fetch('lm/lm.json?v=' + VER).then(r => r.json()); } catch (e) { return false; }
+  try { const r = await fetch(params.get('lmrepair') === 'runtime' ? 'lm/lm.json?v=' + VER : 'lm/lm_r13.json?v=' + VER); if (!r.ok) throw new Error('lightmap metadata'); BK.meta = await r.json(); } catch (e) { try { BK.meta = await fetch('lm/lm.json?v=' + VER).then(r => r.json()); } catch (e2) { return false; } }
   const imgs = await Promise.all(BK.meta.parts.map(p => fetch('lm/' + p + '?v=' + VER).then(r => r.text()).then(t => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.src = 'data:image/webp;base64,' + t.trim(); }))));
   const cv = document.createElement('canvas'); cv.width = BK.meta.A; cv.height = BK.meta.used; const cx = cv.getContext('2d'); let y = 0; for (const im of imgs) { cx.drawImage(im, 0, y); y += im.height; }
   const t = new THREE.CanvasTexture(cv); t.channel = 1; t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.flipY = true;
@@ -1067,13 +1129,475 @@ async function setBakedLighting(on) {
   if (on && !(await loadBake())) { console.warn('no lightmap'); return false; }
   const targets = bakeTargets(); if (on && targets.length !== BK.meta.ntargets) { console.warn('lightmap mismatch', targets.length, BK.meta.ntargets); return false; }
   if (on && !BK.targets) { const A = BK.meta.A, pk = bakePack(targets, BK.meta.D, A); // atlas image is cropped to 'used' rows → rescale v
-      targets.forEach((m, i) => { const U = pk.uvs[i]; for (let k = 1; k < U.length; k += 2) U[k] = 1 - (1 - U[k]) * A / BK.meta.used; if (m.geometry.userData.lmShared) m.geometry = m.geometry.clone(); m.geometry.setAttribute('uv1', new THREE.BufferAttribute(U, 2)); m.geometry.userData.lmShared = 1; });
+      targets.forEach((m, i) => { const U = pk.uvs[i]; for (let k = 1; k < U.length; k += 2) U[k] = 1 - (1 - U[k]) * A / BK.meta.used; if (m.geometry.userData.lmShared) m.geometry = m.geometry.clone(); const tr = m.geometry.userData.trimmed; let full = U; if (tr) { full = new Float32Array((tr.count + tr.extra.length) * 2); full.set(U.subarray(0, tr.count * 2)); tr.extra.forEach(([i, w], j) => { for (let q = 0; q < 4; q++) { full[(tr.count + j) * 2] += w[q] * U[(i + q) * 2]; full[(tr.count + j) * 2 + 1] += w[q] * U[(i + q) * 2 + 1]; } }); } m.geometry.setAttribute('uv1', new THREE.BufferAttribute(full, 2)); m.geometry.userData.lmShared = 1; });
       BK.targets = targets; }
   BK.on = on;
-  for (const m of BK.targets || []) { if (on) { m.userData.lmSrc = m.material; m.material = bakedVariant(m.material); } else if (m.userData.lmSrc) { m.material = m.userData.lmSrc; } }
-  if (on) bakeSync(); window.__baked = on; return true;
+  for (const m of BK.targets || []) { if (on) { m.userData.lmSrc = m.material; m.material = m.userData.thinRealtime ? m.material : bakedVariant(m.material); } else if (m.userData.lmSrc) { m.material = m.userData.lmSrc; } }
+  if (on) { bakeSync(); repairLightmap(); } window.__baked = on; return true;
 }
 window.__bake = { export: bakeExport, set: setBakedLighting, BK, pick(x, y) { const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(x, y), camera); const h = rc.intersectObjects(scene.children, true).find(i => i.object.visible && i.object.isMesh); if (!h) return null; const o = h.object; return { type: o.geometry.type, params: o.geometry.parameters, y: h.point.y, uv1: h.uv1 ? [h.uv1.x, h.uv1.y] : null, target: BK.targets ? BK.targets.indexOf(o) : -2, parent: o.parent && o.parent.type, mat: o.material.type, lm: !!o.material.lightMap }; } };
+
+// ---------- remove redundant overlapping coplanar faces (preserves meshes, colliders and lightmap atlas) ----------
+let coplanarFixed = false;
+function fixCoplanarFaces() {
+  if (coplanarFixed) return; coplanarFixed = true;
+  scene.updateMatrixWorld(true);
+  const faces = [], buckets = new Map(), v = new THREE.Vector3();
+  const groupOf = o => {
+    for (let p = o; p; p = p.parent) {
+      if (p.userData.door || p === stairTile || p === stairSlab || p === arcs) return null;
+      if (p === ceilings) return 'ceilings';
+    }
+    return 'house';
+  };
+  const world = new THREE.Vector3();
+  house.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || !o.visible || !o.geometry || Array.isArray(o.material) || !o.material) return;
+    const g = o.geometry, p = g.parameters, t = g.type, m = o.material;
+    if (!p || m.transparent || m.transmission > 0 || !g.index) return;
+    if (!((t === 'BoxGeometry' && p.widthSegments === 1 && p.heightSegments === 1 && p.depthSegments === 1) ||
+          (t === 'PlaneGeometry' && p.widthSegments === 1 && p.heightSegments === 1))) return;
+    let hidden = false; for (let q = o; q && q !== house; q = q.parent) if (!q.visible && q !== ceilings) hidden = true;
+    if (hidden) return;
+    const grp = groupOf(o); if (!grp) return;
+    const P = g.attributes.position, N = g.attributes.normal;
+    const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+    for (let i = 0; i + 3 < P.count; i += 4) {
+      const a = new THREE.Vector3().fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld);
+      const b = new THREE.Vector3().fromBufferAttribute(P, i + 1).applyMatrix4(o.matrixWorld);
+      const c = new THREE.Vector3().fromBufferAttribute(P, i + 2).applyMatrix4(o.matrixWorld);
+      const n = new THREE.Vector3().fromBufferAttribute(N, i).applyMatrix3(nm).normalize();
+      let ax = -1; for (let k = 0; k < 3; k++) if (Math.abs(n.getComponent(k)) > 0.9999) ax = k;
+      if (ax < 0) continue;
+      const axes = [0, 1, 2].filter(k => k !== ax), A = a.toArray(), B = b.toArray(), C = c.toArray();
+      const r = [Math.min(A[axes[0]], B[axes[0]], C[axes[0]]), Math.min(A[axes[1]], B[axes[1]], C[axes[1]]),
+                 Math.max(A[axes[0]], B[axes[0]], C[axes[0]]), Math.max(A[axes[1]], B[axes[1]], C[axes[1]])];
+      const area = (r[2] - r[0]) * (r[3] - r[1]); if (area < 1e-6) continue;
+      const src = o.userData.lmSrc || m;
+      // Preserve thin stone cladding over the larger structural wall behind it.
+      const thinStone = o.userData.stoneFinish === true;
+      const priority = t === 'PlaneGeometry' ? 100 : thinStone ? 75 : src === M.concreteSlab ? 10 : o.userData.column ? 20 : 50;
+      const f = { o, i, ax, axes, sign: Math.sign(n.getComponent(ax)), c: A[ax], r, area, grp, priority, cuts: [], order: faces.length };
+      faces.push(f);
+      const key = grp + '|' + ax + '|' + f.sign + '|' + Math.round(f.c * 1000);
+      if (!buckets.has(key)) buckets.set(key, []); buckets.get(key).push(f);
+    }
+  });
+  const better = (a, b) => a.priority !== b.priority ? a.priority > b.priority :
+      Math.abs(a.area - b.area) > 1e-6 ? a.area > b.area : a.order < b.order;
+  let pairs = 0;
+  for (const f of faces) {
+    const base = Math.round(f.c * 1000);
+    for (let d = -1; d <= 1; d++) {
+      const list = buckets.get(f.grp + '|' + f.ax + '|' + f.sign + '|' + (base + d)); if (!list) continue;
+      for (const h of list) {
+        if (h === f || h.o === f.o || Math.abs(h.c - f.c) > 0.001 || !better(h, f)) continue;
+        const x0 = Math.max(f.r[0], h.r[0]), y0 = Math.max(f.r[1], h.r[1]), x1 = Math.min(f.r[2], h.r[2]), y1 = Math.min(f.r[3], h.r[3]);
+        if (x1 - x0 < 0.002 || y1 - y0 < 0.002) continue;
+        // keep tiled surfaces intact; only use them to trim the structural faces underneath
+        if (f.o.geometry.type === 'PlaneGeometry') continue;
+        f.cuts.push([x0, y0, x1, y1]); (h.repairs || (h.repairs = [])).push([x0, y0, x1, y1]); pairs++;
+      }
+    }
+  }
+  const byMesh = new Map();
+  for (const f of faces) if (f.cuts.length) { if (!byMesh.has(f.o)) byMesh.set(f.o, new Map()); byMesh.get(f.o).set(f.i, f); }
+
+  // retain original packing data for switching from realtime to baked lighting later
+  for (const [o, cuts] of byMesh) {
+    let g = o.geometry;
+    if (g.userData.lmShared || g.userData.trimmed) { g = g.clone(); o.geometry = g; }
+    const P = g.attributes.position, count = P.count;
+    const names = Object.keys(g.attributes);
+    const data = {}; for (const k of names) data[k] = Array.from(g.attributes[k].array);
+    const oldIndex = Array.from(g.index.array), index = [];
+    // map triangles to their source quad
+    const replaced = new Set(cuts.keys());
+    for (let j = 0; j < oldIndex.length; j += 3) {
+      const q = Math.floor(oldIndex[j] / 4) * 4;
+      if (!replaced.has(q)) index.push(oldIndex[j], oldIndex[j + 1], oldIndex[j + 2]);
+    }
+    const extra = []; let vc = count;
+    for (const f of cuts.values()) {
+      let rects = [f.r.slice()];
+      for (const c of f.cuts) {
+        const next = [];
+        for (const r of rects) {
+          const x0 = Math.max(r[0], c[0]), y0 = Math.max(r[1], c[1]), x1 = Math.min(r[2], c[2]), y1 = Math.min(r[3], c[3]);
+          if (x1 - x0 <= 1e-6 || y1 - y0 <= 1e-6) { next.push(r); continue; }
+          if (x0 - r[0] > 1e-6) next.push([r[0], r[1], x0, r[3]]);
+          if (r[2] - x1 > 1e-6) next.push([x1, r[1], r[2], r[3]]);
+          if (y0 - r[1] > 1e-6) next.push([x0, r[1], x1, y0]);
+          if (r[3] - y1 > 1e-6) next.push([x0, y1, x1, r[3]]);
+        }
+        rects = next;
+      }
+      const i = f.i;
+      const A = new THREE.Vector3().fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld);
+      const B = new THREE.Vector3().fromBufferAttribute(P, i + 1).applyMatrix4(o.matrixWorld);
+      const C = new THREE.Vector3().fromBufferAttribute(P, i + 2).applyMatrix4(o.matrixWorld);
+      const u = B.clone().sub(A), w = C.clone().sub(A), uu = u.lengthSq(), ww = w.lengthSq();
+      for (const r of rects) {
+        const start = vc;
+        for (const [x, y] of [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]]) {
+          world.setComponent(f.ax, f.c); world.setComponent(f.axes[0], x); world.setComponent(f.axes[1], y);
+          v.copy(world).sub(A);
+          const s = Math.max(0, Math.min(1, v.dot(u) / uu)), t = Math.max(0, Math.min(1, v.dot(w) / ww));
+          const weights = [(1 - s) * (1 - t), s * (1 - t), (1 - s) * t, s * t];
+          for (const k of names) { const at = g.attributes[k]; for (let z = 0; z < at.itemSize; z++) {
+              let val = 0; for (let q = 0; q < 4; q++) val += weights[q] * at.array[(i + q) * at.itemSize + z];
+              data[k].push(val);
+          } }
+          extra.push([i, weights]); vc++;
+        }
+        {
+          // Preserve the original face winding; world-axis ordering reverses half of the faces.
+          const pp = data.position;
+          const loc = k => new THREE.Vector3(pp[k * 3], pp[k * 3 + 1], pp[k * 3 + 2]);
+          const oi = Array.from({ length: oldIndex.length / 3 }, (_, j) => j * 3).find(j => oldIndex[j] >= i && oldIndex[j] < i + 4);
+          const oa = loc(oldIndex[oi]), ob = loc(oldIndex[oi + 1]), oc = loc(oldIndex[oi + 2]);
+          const on = ob.sub(oa).cross(oc.sub(oa));
+          const q0 = loc(start), q1 = loc(start + 2), q2 = loc(start + 1);
+          const nn = q1.sub(q0).cross(q2.sub(q0));
+          if (on.dot(nn) >= 0) index.push(start, start + 2, start + 1, start + 2, start + 3, start + 1);
+          else index.push(start, start + 1, start + 2, start + 2, start + 1, start + 3);
+        }
+      }
+    }
+    for (const k of names) { const at = g.attributes[k]; g.setAttribute(k, new THREE.BufferAttribute(new at.array.constructor(data[k]), at.itemSize, at.normalized)); }
+    g.setIndex(index); g.clearGroups();
+    g.userData.trimmed = { count, extra };
+    g.computeBoundingBox(); g.computeBoundingSphere();
+  }
+  renderer.shadowMap.needsUpdate = true;
+  // The 3F utility cabinet was removed from the model but remained in the offline bake.
+  for (const f of faces) {
+    if (f.grp !== 'house') continue;
+    const p = f.o.position;
+    const c = f.ax === 0 ? 230 - f.c * 100 : f.c;
+    if (f.ax === 0 && Math.abs(c - 465) < 0.1 && f.sign > 0 && f.o.geometry.type === 'BoxGeometry' && f.r[2] > 6.6 && f.r[0] < 8.4 && f.r[3] > Zw(320) && f.r[1] < Zw(500)) {
+      // world axes for ax=0: y,z
+      if (f.r[2] <= 11 && f.r[0] >= 6.59) (f.removed || (f.removed = [])).push([6.6, Zw(320), 8.4, Zw(500)]);
+    }
+    if (f.ax === 1 && f.sign > 0 && f.o.geometry.type === 'PlaneGeometry' && Math.abs(f.c - 6.6) < 0.002) {
+      const xa = WX(425), xb = WX(465);
+      (f.removed || (f.removed = [])).push([Math.min(xa, xb), Zw(320), Math.max(xa, xb), Zw(500)]);
+      const rr = f.removed[0];
+      if (rr[2] <= f.r[0] || rr[0] >= f.r[2] || rr[3] <= f.r[1] || rr[1] >= f.r[3]) delete f.removed;
+    }
+  }
+  // Parts of a wall embedded in a perpendicular slab or another wall were also baked dark.
+  // Record these intersections so the visible fringe along their edges can be repaired.
+  {
+    const solids = [], seen = new Set();
+    for (const f of faces) {
+      if (seen.has(f.o)) continue;
+      seen.add(f.o);
+      if (f.o.geometry.type !== 'BoxGeometry') continue;
+      const bb = new THREE.Box3().setFromObject(f.o);
+      // only axis-aligned boxes
+      const e = f.o.matrixWorld.elements;
+      const axisAligned = [0, 1, 2].every(col => [0, 1, 2].filter(row => Math.abs(e[col * 4 + row]) > 1e-5).length === 1);
+      if (axisAligned) solids.push({ o: f.o, grp: f.grp, min: bb.min.toArray(), max: bb.max.toArray() });
+    }
+    for (const f of faces) {
+      if (f.o.geometry.type !== 'BoxGeometry') continue;
+      const [a0, a1] = f.axes;
+      for (const s of solids) {
+        if (s.o === f.o || s.grp !== f.grp) continue;
+        const outside = f.c + f.sign * 0.004, behind = f.c - f.sign * 0.004;
+        if (!(s.min[f.ax] <= outside + 1e-6 && s.max[f.ax] >= outside - 1e-6)) continue;
+        if (!(s.min[f.ax] <= behind + 1e-6 && s.max[f.ax] >= behind - 1e-6)) continue;
+        const x0 = Math.max(f.r[0], s.min[a0]), y0 = Math.max(f.r[1], s.min[a1]);
+        const x1 = Math.min(f.r[2], s.max[a0]), y1 = Math.min(f.r[3], s.max[a1]);
+        if (x1 - x0 < 0.002 || y1 - y0 < 0.002) continue;
+        (f.embedded || (f.embedded = [])).push([x0, y0, x1, y1]);
+      }
+    }
+  }
+// Window and sliding-door reveals: frames crossing the opening baked speckled dark texels into narrow jambs.
+  {
+    const panes = [];
+    house.traverse(o => { if (o.isMesh && o.material === M.windowGlass) panes.push(new THREE.Box3().setFromObject(o)); });
+    for (const pb of panes) {
+      const size = pb.getSize(new THREE.Vector3()).toArray(), mn = pb.min.toArray(), mx = pb.max.toArray();
+      const normalAxis = size[0] < size[2] ? 0 : 2;
+      for (const f of faces) {
+        if (f.grp !== 'house' || f.o.geometry.type !== 'BoxGeometry' || f.ax === normalAxis) continue;
+        const edge = Math.min(Math.abs(f.c - mn[f.ax]), Math.abs(f.c - mx[f.ax]));
+        if (edge > 0.015) continue;
+        const ext = [0, 1].map(j => f.r[j + 2] - f.r[j]);
+        const depthIdx = f.axes.indexOf(normalAxis);
+        if (ext[depthIdx] > 0.41) continue;
+        const lo = [0, 1, 2].map(k => mn[k] - 0.04), hi = [0, 1, 2].map(k => mx[k] + 0.04);
+        lo[normalAxis] = mn[normalAxis] - 0.21; hi[normalAxis] = mx[normalAxis] + 0.21;
+        const a0 = f.axes[0], a1 = f.axes[1];
+        const r = [Math.max(f.r[0], lo[a0]), Math.max(f.r[1], lo[a1]), Math.min(f.r[2], hi[a0]), Math.min(f.r[3], hi[a1])];
+        if (r[2] - r[0] < 0.02 || r[3] - r[1] < 0.02) continue;
+        (f.reveals || (f.reveals = [])).push(r);
+      }
+    }
+  }
+  lightmapRepairFaces = faces.filter(f => (f.repairs && f.o.geometry.type === 'BoxGeometry') || f.embedded || f.removed || f.reveals);
+  repairLightmap();
+  window.__coplanar = { pairs, meshes: byMesh.size };
+}
+
+
+let lightmapRepairFaces = [];
+let lightmapRepaired = false;
+function repairLightmap() {
+  if (BK.meta && BK.meta.repaired) { window.__lmRepair = { precomputed: true, ms: 0 }; return; }
+  if (lightmapRepaired || !BK.tex || !BK.targets || !lightmapRepairFaces.length) return;
+  lightmapRepaired = true;
+  const t0 = performance.now(), cv = BK.tex.image, cx = cv.getContext('2d');
+  const W = cv.width, H = cv.height, img = cx.getImageData(0, 0, W, H), d = img.data;
+  let changed = 0, repairedFaces = 0;
+  for (const f of lightmapRepairFaces) {
+    const g = f.o.geometry, U = g.attributes.uv1, P = g.attributes.position;
+    if (!U) continue;
+    const i = f.i;
+    const A = new THREE.Vector3().fromBufferAttribute(P, i).applyMatrix4(f.o.matrixWorld);
+    const B = new THREE.Vector3().fromBufferAttribute(P, i + 1).applyMatrix4(f.o.matrixWorld);
+    const C = new THREE.Vector3().fromBufferAttribute(P, i + 2).applyMatrix4(f.o.matrixWorld);
+    const uv = [0, 1, 2].map(q => [U.getX(i + q) * W, (1 - U.getY(i + q)) * H]);
+    // each atlas quad maps its two local axes onto the texture's two axes
+    const e1 = [uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]], e2 = [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]];
+    const det = e1[0] * e2[1] - e1[1] * e2[0]; if (Math.abs(det) < 1e-8) continue;
+    const us = [uv[0][0], uv[1][0], uv[2][0]], vs = [uv[0][1], uv[1][1], uv[2][1]];
+    const x0 = Math.max(0, Math.floor(Math.min(...us))), x1 = Math.min(W - 1, Math.ceil(Math.max(...us)) - 1);
+    const y0 = Math.max(0, Math.floor(Math.min(...vs))), y1 = Math.min(H - 1, Math.ceil(Math.max(...vs)) - 1);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1; if (w <= 0 || h <= 0) continue;
+    const n = w * h, mask = new Uint8Array(n), region = new Uint8Array(n);
+    const texW = 1.0 * Math.max(B.distanceTo(A) / Math.hypot(e1[0], e1[1]), C.distanceTo(A) / Math.hypot(e2[0], e2[1]));
+    const margin = Math.max(0.015, texW * 2.0);
+    const fringe = Math.max(0.03, texW * 5.0);
+    const inside = (r, x, y, m) => x >= r[0] - m && x <= r[2] + m && y >= r[1] - m && y <= r[3] + m;
+    const L = new Float32Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = ((y0 + y) * W + x0 + x) * 4; L[y * w + x] = (d[q] + d[q + 1] + d[q + 2]) / 3; }
+    const lum = k => L[k];
+    const Xc = new Float32Array(n), Yc = new Float32Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const px = x0 + x + 0.5 - uv[0][0], py = y0 + y + 0.5 - uv[0][1];
+      const s = (px * e2[1] - py * e2[0]) / det, t = (e1[0] * py - e1[1] * px) / det;
+      const k = y * w + x;
+      const ax0 = f.axes[0], ax1 = f.axes[1];
+      Xc[k] = A.getComponent(ax0) + s * (B.getComponent(ax0) - A.getComponent(ax0)) + t * (C.getComponent(ax0) - A.getComponent(ax0));
+      Yc[k] = A.getComponent(ax1) + s * (B.getComponent(ax1) - A.getComponent(ax1)) + t * (C.getComponent(ax1) - A.getComponent(ax1));
+    }
+    // Convert world rectangles to pixel bounds to avoid scanning every texel for every rectangle.
+    const rectPixels = (r, m) => {
+      let xa = Infinity, xb = -Infinity, ya = Infinity, yb = -Infinity;
+      for (const a of [r[0] - m, r[2] + m]) for (const b of [r[1] - m, r[3] + m]) {
+        const delta = new THREE.Vector3(); delta.setComponent(f.ax, f.c); delta.setComponent(f.axes[0], a); delta.setComponent(f.axes[1], b); delta.sub(A);
+        const bu = B.clone().sub(A), cu = C.clone().sub(A);
+        const s = delta.dot(bu) / bu.lengthSq(), t = delta.dot(cu) / cu.lengthSq();
+        const px = uv[0][0] + s * e1[0] + t * e2[0] - x0, py = uv[0][1] + s * e1[1] + t * e2[1] - y0;
+        xa = Math.min(xa, px); xb = Math.max(xb, px); ya = Math.min(ya, py); yb = Math.max(yb, py);
+      }
+      return [Math.max(0, Math.floor(xa)), Math.max(0, Math.floor(ya)), Math.min(w - 1, Math.ceil(xb)), Math.min(h - 1, Math.ceil(yb))];
+    };
+    const each = (r, m, fn) => {
+      const [xa, ya, xb, yb] = rectPixels(r, m);
+      for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) { const k = y * w + x; if (inside(r, Xc[k], Yc[k], m)) fn(k); }
+    };
+    for (const c of f.repairs || []) {
+      if (f.o.geometry.type !== 'BoxGeometry') break;
+      let total = 0, dark = 0;
+      each(c, 0, k => { total++; if (L[k] < 35) dark++; });
+      if (dark > 0 && dark >= total * 0.15) {
+        each(c, fringe, k => { if (!region[k]) region[k] = 1; });
+      }
+    }
+    for (const c of f.embedded || []) {
+      each(c, margin, k => { if (!region[k]) region[k] = 3; });
+    }
+    for (const c of f.removed || []) each(c, margin, k => region[k] = 2);
+
+    for (const c of f.reveals || []) {
+      const area = [], darks = new Set();
+      let dark = 0;
+      each(c, 0, k => { area.push(k); if (L[k] < 30) { dark++; darks.add(k); } });
+      if (dark < 3 || dark < area.length * 0.08) continue;
+      for (const k of area) {
+        const x = k % w, y = (k / w) | 0;
+        let nearDark = false;
+        for (let oy = -2; oy <= 2 && !nearDark; oy++) for (let ox = -2; ox <= 2; ox++) {
+          const xx = x + ox, yy = y + oy;
+          if (xx >= 0 && yy >= 0 && xx < w && yy < h && darks.has(yy * w + xx)) { nearDark = true; break; }
+        }
+        if (nearDark) region[k] = 2;
+      }
+    }
+
+
+    let any = false;
+    for (let k = 0; k < n; k++) {
+      if (!region[k]) continue;
+      if (region[k] === 1 || region[k] === 2 || (region[k] === 3 && L[k] < 35)) { mask[k] = 1; any = true; }
+    }
+    if (!any) continue;
+    // Grow embedded-area damage outward across the transition fringe, limited to a few texels.
+    for (let pass = 0; pass < 3; pass++) {
+      const prev = mask.slice();
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const k = y * w + x; if (prev[k]) continue;
+        if ((x > 0 && prev[k - 1]) || (x < w - 1 && prev[k + 1]) || (y > 0 && prev[k - w]) || (y < h - 1 && prev[k + w])) {
+          // Only expand over texels belonging to embedded intersections or immediately adjacent to them.
+          if (region[k] === 3 || pass === 0 && f.embedded) mask[k] = 1;
+        }
+      }
+    }
+    // Don't let the extra expansion affect faces without embedded intersections; restored below is unnecessary
+    // because only embedded faces expand. Remove mask in areas where this face no longer exists is optional.
+    const out = new Float32Array(n * 3);
+    const colors = (k, c) => { const x = k % w, y = (k / w) | 0; return d[((y0 + y) * W + x0 + x) * 4 + c]; };
+    // nearest valid source texel in each of four directions, computed in linear time
+    const near = [new Int32Array(n).fill(-1), new Int32Array(n).fill(-1), new Int32Array(n).fill(-1), new Int32Array(n).fill(-1)];
+    const valid = k => !mask[k] && L[k] >= 25;
+    for (let y = 0; y < h; y++) {
+      let last = -1;
+      for (let x = 0; x < w; x++) { const k = y * w + x; if (valid(k)) last = k; near[0][k] = last; }
+      last = -1;
+      for (let x = w - 1; x >= 0; x--) { const k = y * w + x; if (valid(k)) last = k; near[1][k] = last; }
+    }
+    for (let x = 0; x < w; x++) {
+      let last = -1;
+      for (let y = 0; y < h; y++) { const k = y * w + x; if (valid(k)) last = k; near[2][k] = last; }
+      last = -1;
+      for (let y = h - 1; y >= 0; y--) { const k = y * w + x; if (valid(k)) last = k; near[3][k] = last; }
+    }
+    let localChanged = 0;
+    const missingFill = new Uint8Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = y * w + x; if (!mask[k]) continue;
+      let sum = 0;
+      for (let axis = 0; axis < 2; axis++) {
+        const a = near[axis * 2][k], b = near[axis * 2 + 1][k];
+        if (a < 0 && b < 0) continue;
+        const da = a < 0 ? Infinity : (axis === 0 ? Math.abs(a - k) : Math.abs(a - k) / w);
+        const db = b < 0 ? Infinity : (axis === 0 ? Math.abs(b - k) : Math.abs(b - k) / w);
+        const weight = 1 / Math.min(da, db);
+        for (let c = 0; c < 3; c++) {
+          const v = a >= 0 && b >= 0 ? (colors(a, c) * db + colors(b, c) * da) / (da + db) : colors(a >= 0 ? a : b, c);
+          out[k * 3 + c] += v * weight;
+        }
+        sum += weight;
+      }
+      if (sum > 0) { for (let c = 0; c < 3; c++) out[k * 3 + c] /= sum; localChanged++; }
+      else missingFill[k] = 1;
+    }
+    // Corner patches can have every row/column direction masked: grow into them from filled neighbors.
+    if (missingFill.some(v => v)) {
+      const queue = [], known = new Uint8Array(n);
+      for (let k = 0; k < n; k++) {
+        if (!mask[k] || out[k * 3] !== 0 || out[k * 3 + 1] !== 0 || out[k * 3 + 2] !== 0) known[k] = valid(k) || mask[k] ? 1 : 0;
+      }
+      // identify unfilled masked texels explicitly
+      const missing = new Uint8Array(n);
+      for (let k = 0; k < n; k++) if (mask[k] && missingFill[k]) { missing[k] = 1; known[k] = 0; }
+      for (let k = 0; k < n; k++) if (known[k]) queue.push(k);
+      for (let qi = 0; qi < queue.length; qi++) {
+        const k = queue[qi], x = k % w, y = (k / w) | 0;
+        const ns = [x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1, y > 0 ? k - w : -1, y < h - 1 ? k + w : -1];
+        for (const j of ns) if (j >= 0 && missing[j] && !known[j]) {
+          for (let c = 0; c < 3; c++) out[j * 3 + c] = mask[k] ? out[k * 3 + c] : colors(k, c);
+          known[j] = 1; queue.push(j); localChanged++;
+        }
+      }
+    }
+    // Smooth the filled texels to remove directional streaks.
+    if (localChanged) {
+      const list = []; for (let k = 0; k < n; k++) if (mask[k]) list.push(k);
+      const iterations = list.length > 12000 ? 4 : 12;
+      let a = out.slice(), b = new Float32Array(n * 3);
+      for (let it = 0; it < iterations; it++) {
+        for (const k of list) {
+          const x = k % w, y = (k / w) | 0;
+          let cnt = 0, r = 0, g = 0, bl = 0;
+          for (let dir = 0; dir < 4; dir++) {
+            let j = -1;
+            if (dir === 0 && x > 0) j = k - 1;
+            else if (dir === 1 && x < w - 1) j = k + 1;
+            else if (dir === 2 && y > 0) j = k - w;
+            else if (dir === 3 && y < h - 1) j = k + w;
+            if (j < 0) continue;
+            if (mask[j]) { r += a[j * 3]; g += a[j * 3 + 1]; bl += a[j * 3 + 2]; cnt++; }
+            else if (L[j] >= 25) { r += colors(j, 0); g += colors(j, 1); bl += colors(j, 2); cnt++; }
+          }
+          if (cnt) { b[k * 3] = r / cnt; b[k * 3 + 1] = g / cnt; b[k * 3 + 2] = bl / cnt; }
+          else { b[k * 3] = a[k * 3]; b[k * 3 + 1] = a[k * 3 + 1]; b[k * 3 + 2] = a[k * 3 + 2]; }
+        }
+        const tmp = a; a = b; b = tmp;
+      }
+      for (const k of list) { out[k * 3] = a[k * 3]; out[k * 3 + 1] = a[k * 3 + 1]; out[k * 3 + 2] = a[k * 3 + 2]; }
+    }
+    if (!localChanged) continue;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = y * w + x; if (!mask[k]) continue;
+      const q = ((y0 + y) * W + x0 + x) * 4;
+      for (let c = 0; c < 3; c++) d[q + c] = Math.round(out[k * 3 + c]);
+      changed++;
+      // extend repaired edge texels into this face's own two-pixel padding
+      for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) {
+        if (!ox && !oy) continue;
+        const xx = x + ox, yy = y + oy;
+        if (xx >= 0 && yy >= 0 && xx < w && yy < h) continue;
+        if ((x > 0 && x < w - 1 && ox !== 0) || (y > 0 && y < h - 1 && oy !== 0)) continue;
+        const X = x0 + xx, Y = y0 + yy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+        // only outer padding adjacent to this edge; atlas cells have 2 px padding on each side
+        if ((xx < 0 && x !== 0) || (xx >= w && x !== w - 1) || (yy < 0 && y !== 0) || (yy >= h && y !== h - 1)) continue;
+        const z = (Y * W + X) * 4;
+        for (let c = 0; c < 3; c++) d[z + c] = d[q + c];
+      }
+    }
+    repairedFaces++;
+  }
+  cx.putImageData(img, 0, 0); BK.tex.needsUpdate = true;
+  window.__lmRepair = { changed, repairedFaces, ms: Math.round(performance.now() - t0) };
+}
+
+
+// Clear architectural glass: draw the background directly (sharp), with a restrained Fresnel reflection.
+// Path tracing temporarily restores the original transmissive material.
+function setupClearGlass() {
+  for (const key of ['glass', 'windowGlass']) {
+    const m = M[key]; if (!m || m.userData.clearGlass) continue;
+    const original = {};
+    for (const k of ['transmission', 'thickness', 'roughness', 'opacity', 'depthWrite', 'blending', 'blendSrc', 'blendDst', 'blendEquation', 'envMapIntensity', 'forceSinglePass', 'specularIntensity']) original[k] = m[k];
+    const originalCompile = m.onBeforeCompile, originalKey = m.customProgramCacheKey;
+    const compile = sh => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>',
+        'float glassCos = abs( dot( normalize( normal ), normalize( vViewPosition ) ) );\n' +
+        'float glassFresnel = pow( 1.0 - glassCos, 5.0 );\n' +
+        'float glassAlpha = 0.035 + 0.15 * glassFresnel;\n' +
+        'vec3 glassRefl = min( totalSpecular, vec3( 1.5 ) ) * ( 0.35 + 0.65 * glassFresnel );\n' +
+        'gl_FragColor = vec4( glassRefl * 0.45 + vec3( 0.006, 0.008, 0.009 ), glassAlpha );');
+    };
+    m.userData.clearGlass = { original, originalCompile, originalKey, compile, pt: false };
+    setClearGlass(m, false);
+  }
+  let n = 0;
+  scene.traverse(o => { if (o.isMesh && (o.material === M.glass || o.material === M.windowGlass)) { n++; } });
+  return n;
+}
+function setClearGlass(m, pathTracing) {
+  const g = m.userData.clearGlass; if (!g) return;
+  g.pt = pathTracing;
+  if (pathTracing) {
+    Object.assign(m, g.original);
+    m.onBeforeCompile = g.originalCompile; m.customProgramCacheKey = g.originalKey;
+  } else {
+    m.transmission = 0; m.thickness = 0; m.roughness = 0.12;
+    m.transparent = true; m.opacity = 1; m.depthWrite = false;
+    m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation;
+    m.forceSinglePass = true; m.envMapIntensity = 0.65;
+    m.onBeforeCompile = g.compile; m.customProgramCacheKey = () => 'clear-architectural-glass';
+  }
+  m.needsUpdate = true;
+}
+function setGlassPathTracing(on) { for (const key of ['glass', 'windowGlass']) if (M[key]) setClearGlass(M[key], on); }
+
 window.__xie = { setMode, walk, W, WX, Zw, camera, controls, doorLog, colliders, floorHeightAt };
 
 (async function main() {
@@ -1098,6 +1622,6 @@ window.__xie = { setMode, walk, W, WX, Zw, camera, controls, doorLog, colliders,
     walk.y = floorHeightAt(walk.x, walk.z, [0, 0, 3.4, 6.6, 9.8][lv0]); if (params.get('olv') !== null) orbitLv = +params.get('olv');
     if (planLv) setupPlan(); else if (elevV) setupElev();
     setMode(mode);
-    if (params.get('light') !== 'rt') { try { if (!(await setBakedLighting(true))) $('lighting').value = 'rt'; } catch (e) { console.warn(e); $('lighting').value = 'rt'; } } $('loading').style.display = 'none'; window.__ready = true; animate();
+    if (params.get('light') !== 'rt') { try { if (!(await setBakedLighting(true))) $('lighting').value = 'rt'; } catch (e) { console.warn(e); $('lighting').value = 'rt'; } } fixCoplanarFaces(); setupClearGlass(); $('loading').style.display = 'none'; window.__ready = true; animate();
   } catch (e) { console.error(e); $('loadtxt').textContent = '載入失敗：' + e.message; }
 })();
