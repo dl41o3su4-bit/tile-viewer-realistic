@@ -72,7 +72,6 @@
   <div class="row">光照 <select id="lighting"><option value="bake">烘焙 GI 光照圖</option><option value="rt">即時光照</option></select></div>
   <div class="row">畫質 <select id="quality"><option value="high">高（電腦）</option><option value="mobile">手機</option></select></div>
   <small>依建築平面、立剖面與材料表建模；磁磚使用實拍磚款。<br>手機：左下拖曳＝移動，右側拖曳＝轉頭。電腦：WASD／方向鍵＋滑鼠拖曳。<br>家具：Poly Haven CC0。</small>
-  <div><a href="../" style="color:#d9b26a">← 磁磚模擬器</a></div>
 </div>
 <div id="hint">一樓 1F｜層高 340 cm</div>
 <script>Promise.all([0,1].map(i=>fetch("y"+i+".js?v=13").then(r=>r.text()))).then(p=>import(URL.createObjectURL(new Blob([p.join("")],{type:"text/javascript"}))));</script>
